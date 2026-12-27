@@ -66,7 +66,7 @@ export const RequestValidationLive = Layer.succeed(
 								),
 							).pipe(
 								// TEMPORARY: show what Railway delivers, to debug its requests.
-								request.headers['x-debug-body'] !== '1'
+								!request.url.includes('debug=1')
 									? (self) => self
 									: Effect.zipWith(
 											jsonRequest.text.pipe(
