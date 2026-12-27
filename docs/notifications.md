@@ -47,7 +47,7 @@ curl --request PATCH "$BOT_URL/api/notifications" \
 
 - Missing authorization or a key with no matching user returns `401` with `{"message":"Unauthorized"}`.
 - Malformed authorization returns `400` with `{"message":"Malformed Authorization header"}`.
-- A non-JSON `Content-Type` returns `400` with `{"message":"Invalid request body"}`.
+- A non-JSON `Content-Type` returns `400` with `{"message":"Invalid request body","issue":"..."}` naming the type received. A request without a `Content-Type` is read as JSON.
 - Schema validation failures return `400` with `{"message":"Invalid request body","issue":"..."}` after authentication succeeds. The `issue` names the failing field and the expected value, such as `Missing key\n  at ["message"]`, without echoing submitted values.
 - A missing or inaccessible template returns `404`.
 - Sending a template without its required variables returns `422`.

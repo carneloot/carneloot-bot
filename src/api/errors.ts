@@ -27,8 +27,10 @@ export const RequestValidationLive = Layer.succeed(
 			const request = yield* HttpServerRequest.HttpServerRequest;
 			const contentType = request.headers['content-type'];
 			// Retain the previous JSON media types; reject other bodies with a 400.
+			// Read a body without a Content-Type as JSON, as HttpApi does: Railway
+			// delivers requests to the bot without the client's Content-Type.
 			if (
-				!contentType ||
+				contentType !== undefined &&
 				!/^application\/([a-z.-]+\+)?json(;\s*[a-zA-Z0-9-]+=([^;]+))*$/.test(
 					contentType,
 				)
@@ -36,7 +38,7 @@ export const RequestValidationLive = Layer.succeed(
 				return HttpServerResponse.jsonUnsafe(
 					{
 						message: 'Invalid request body',
-						issue: `Expected a JSON Content-Type, got ${contentType ? JSON.stringify(contentType) : 'none'}`,
+						issue: `Expected a JSON Content-Type, got ${JSON.stringify(contentType)}`,
 					},
 					{ status: 400 },
 				);
