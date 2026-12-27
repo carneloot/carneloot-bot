@@ -229,7 +229,7 @@ describe('API validation responses', () => {
 		{ contentType: 'application/vnd.api+json', status: 200 },
 		{ contentType: 'text/plain', status: 400 },
 		{ contentType: 'application/x-www-form-urlencoded', status: 400 },
-		{ contentType: null, status: 200 },
+		{ contentType: null, status: 400 },
 	])(
 		'retains JSON media-type handling for $contentType',
 		async ({ contentType, status }) => {
@@ -249,7 +249,7 @@ describe('API validation responses', () => {
 					? { message: 'Notification sent successfully!' }
 					: {
 							message: 'Invalid request body',
-							issue: `Expected a JSON Content-Type, got "${contentType}"`,
+							issue: `Expected a JSON Content-Type, got ${contentType === null ? 'none' : `"${contentType}"`}`,
 						},
 			);
 		},

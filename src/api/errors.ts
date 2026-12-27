@@ -27,10 +27,8 @@ export const RequestValidationLive = Layer.succeed(
 			const request = yield* HttpServerRequest.HttpServerRequest;
 			const contentType = request.headers['content-type'];
 			// Retain the previous JSON media types; reject other bodies with a 400.
-			// Read a body without a Content-Type as JSON, as HttpApi does: Railway
-			// delivers requests to the bot without the client's Content-Type.
 			if (
-				contentType !== undefined &&
+				!contentType ||
 				!/^application\/([a-z.-]+\+)?json(;\s*[a-zA-Z0-9-]+=([^;]+))*$/.test(
 					contentType,
 				)
@@ -38,20 +36,22 @@ export const RequestValidationLive = Layer.succeed(
 				return HttpServerResponse.jsonUnsafe(
 					{
 						message: 'Invalid request body',
-						issue: `Expected a JSON Content-Type, got ${JSON.stringify(contentType)}`,
+						issue: `Expected a JSON Content-Type, got ${contentType ? JSON.stringify(contentType) : 'none'}`,
 					},
 					{ status: 400 },
 				);
 			}
-			const jsonRequest = request.modify({
-				headers: Headers.set(
-					request.headers,
-					'content-type',
-					'application/json',
-				),
-			});
 			return yield* httpEffect.pipe(
-				Effect.provideService(HttpServerRequest.HttpServerRequest, jsonRequest),
+				Effect.provideService(
+					HttpServerRequest.HttpServerRequest,
+					request.modify({
+						headers: Headers.set(
+							request.headers,
+							'content-type',
+							'application/json',
+						),
+					}),
+				),
 				Effect.catch((error) =>
 					HttpApiError.HttpApiSchemaError.is(error) && error.kind === 'Payload'
 						? // Payloads decode after ApiKeyAuth, so only authenticated callers
@@ -64,34 +64,6 @@ export const RequestValidationLive = Layer.succeed(
 									},
 									{ status: 400 },
 								),
-							).pipe(
-								// TEMPORARY: show what Railway delivers, to debug its requests.
-								!request.url.includes('debug=1')
-									? (self) => self
-									: Effect.zipWith(
-											jsonRequest.text.pipe(
-												Effect.orElseSucceed(() => '<unreadable>'),
-											),
-											(_, text) =>
-												HttpServerResponse.jsonUnsafe(
-													{
-														message: 'Invalid request body',
-														issue: error.cause.message,
-														received: {
-															headers: Object.keys(request.headers),
-															bodyLength: text.length,
-															head: text
-																.slice(0, 120)
-																.replaceAll(
-																	request.headers.authorization?.slice(7) ||
-																		'\u0000',
-																	'<key>',
-																),
-														},
-													},
-													{ status: 400 },
-												),
-										),
 							)
 						: Effect.fail(error),
 				),
