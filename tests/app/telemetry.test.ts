@@ -7,7 +7,6 @@ import {
 	Deferred,
 	Effect,
 	Layer,
-	Logger,
 	ManagedRuntime,
 	Option,
 	Schema,
@@ -27,8 +26,6 @@ import { PetRepository } from '../../src/lib/repositories/pet.js';
 import { UserRepository } from '../../src/lib/repositories/user.js';
 import { createGrammyRunner } from '../support/grammy-runner.js';
 
-const config = vi.hoisted(() => ({ url: undefined as string | undefined }));
-
 vi.mock('../../src/common/env.js', async () => {
 	const { Redacted } = await import('effect');
 	return {
@@ -36,10 +33,6 @@ vi.mock('../../src/common/env.js', async () => {
 			BOT_TOKEN: Redacted.make('test-token'),
 			REDIS_URL: 'redis://localhost:6379',
 			DATABASE_URL: 'file::memory:',
-			get OTLP_URL() {
-				return config.url;
-			},
-			OTLP_API_TOKEN: Redacted.make('test-ingest-key'),
 			SOURCE_COMMIT: 'abcdef123456',
 		},
 	};
@@ -67,13 +60,29 @@ const startCollector = async () => {
 	if (address === null || typeof address === 'string') {
 		throw new Error('Expected an HTTP listener');
 	}
+	process.env.OTEL_EXPORTER_OTLP_ENDPOINT = `http://127.0.0.1:${address.port}`;
+	process.env.OTEL_EXPORTER_OTLP_HEADERS =
+		'Authorization=Bearer test-ingest-key';
 	return {
 		requests,
-		url: `http://127.0.0.1:${address.port}`,
-		close: () =>
-			new Promise<void>((resolve, reject) =>
+		close: () => {
+			delete process.env.OTEL_EXPORTER_OTLP_ENDPOINT;
+			delete process.env.OTEL_EXPORTER_OTLP_HEADERS;
+			return new Promise<void>((resolve, reject) =>
 				server.close((error) => (error ? reject(error) : resolve())),
+			);
+		},
+	};
+};
+
+const captureLogLines = () => {
+	const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+	return {
+		lines: () =>
+			log.mock.calls.map(
+				([line]) => JSON.parse(String(line)) as Record<string, unknown>,
 			),
+		restore: () => log.mockRestore(),
 	};
 };
 
@@ -111,7 +120,6 @@ describe('telemetry', () => {
 
 	it('traces API outcomes under the closest concurrent Effect parent without leaking private data', async () => {
 		const collector = await startCollector();
-		config.url = collector.url;
 		const runtime = ManagedRuntime.make(TelemetryLive);
 		const networkError = new Error('sensitive-network-error');
 		const aborted = new DOMException('sensitive-cancellation', 'AbortError');
@@ -231,51 +239,60 @@ describe('telemetry', () => {
 		} finally {
 			await runtime.dispose();
 			await collector.close();
-			config.url = undefined;
 		}
 	});
 
-	it.each(['', '/v1/traces'])(
-		'exports correlated logs and traces from an OTLP URL ending in "%s"',
-		async (path) => {
-			const collector = await startCollector();
-			const { requests } = collector;
-			config.url = `${collector.url}${path}`;
-			const localLogs: unknown[] = [];
-			const localLogger = Logger.map(Logger.formatStructured, (log) => {
-				localLogs.push(log);
-			});
-			const runtime = ManagedRuntime.make(
-				Layer.effectDiscard(
-					Effect.acquireRelease(Effect.logInfo('Service starting'), () =>
-						Effect.logInfo('Service stopped'),
-					),
-				).pipe(
-					Layer.provideMerge(TelemetryLive),
-					Layer.provide(Logger.layer([localLogger])),
+	it('writes JSON log lines linked to the traces it exports', async () => {
+		const collector = await startCollector();
+		const logs = captureLogLines();
+		const runtime = ManagedRuntime.make(
+			Layer.effectDiscard(
+				Effect.acquireRelease(Effect.logInfo('Service starting'), () =>
+					Effect.logInfo('Service stopped'),
 				),
+			).pipe(Layer.provideMerge(TelemetryLive)),
+		);
+
+		try {
+			const span = await runtime.runPromise(
+				Effect.gen(function* () {
+					yield* Effect.logWarning('Notification retry', { attempt: 2 }).pipe(
+						Effect.annotateLogs({
+							'notification.id': 'notification-42',
+							level: 'spoofed',
+						}),
+					);
+					return yield* Effect.currentSpan;
+				}).pipe(Effect.withSpan('notification.send')),
 			);
+			await runtime.dispose();
 
-			try {
-				const span = await runtime.runPromise(
-					Effect.gen(function* () {
-						yield* Effect.logWarning('Notification retry').pipe(
-							Effect.annotateLogs({ 'notification.id': 'notification-42' }),
-						);
-						return yield* Effect.currentSpan;
-					}).pipe(Effect.withSpan('notification.send')),
-				);
-				await runtime.dispose();
-
-				expect(requests).toHaveLength(2);
-				const logs = requests.find((request) => request.path === '/v1/logs');
-				const traces = requests.find(
-					(request) => request.path === '/v1/traces',
-				);
-				expect(logs?.authorization).toBe('Bearer test-ingest-key');
-				expect(traces?.authorization).toBe('Bearer test-ingest-key');
-				expect(logs?.body).toMatchObject({
-					resourceLogs: [
+			expect(logs.lines()).toEqual([
+				{
+					timestamp: expect.any(String),
+					level: 'info',
+					message: 'Service starting',
+				},
+				{
+					'notification.id': 'notification-42',
+					timestamp: expect.any(String),
+					level: 'warn',
+					message: 'Notification retry {"attempt":2}',
+					traceId: span.traceId,
+					spanId: span.spanId,
+				},
+				{
+					timestamp: expect.any(String),
+					level: 'info',
+					message: 'Service stopped',
+				},
+			]);
+			expect(collector.requests).toHaveLength(1);
+			expect(collector.requests[0]).toMatchObject({
+				path: '/v1/traces',
+				authorization: 'Bearer test-ingest-key',
+				body: {
+					resourceSpans: [
 						{
 							resource: {
 								attributes: expect.arrayContaining([
@@ -286,32 +303,6 @@ describe('telemetry', () => {
 									{ key: 'service.version', value: { stringValue: 'abcdef' } },
 								]),
 							},
-							scopeLogs: [
-								{
-									logRecords: [
-										{ body: { stringValue: 'Service starting' } },
-										{
-											body: { stringValue: 'Notification retry' },
-											severityNumber: 13,
-											traceId: span.traceId,
-											spanId: span.spanId,
-											attributes: expect.arrayContaining([
-												{
-													key: 'notification.id',
-													value: { stringValue: 'notification-42' },
-												},
-											]),
-										},
-										{ body: { stringValue: 'Service stopped' } },
-									],
-								},
-							],
-						},
-					],
-				});
-				expect(traces?.body).toMatchObject({
-					resourceSpans: [
-						{
 							scopeSpans: [
 								{
 									spans: [
@@ -325,23 +316,18 @@ describe('telemetry', () => {
 							],
 						},
 					],
-				});
-				expect(localLogs).toMatchObject([
-					{ level: 'INFO', message: 'Service starting' },
-					{ level: 'WARN', message: 'Notification retry' },
-					{ level: 'INFO', message: 'Service stopped' },
-				]);
-			} finally {
-				await runtime.dispose();
-				await collector.close();
-				config.url = undefined;
-			}
-		},
-	);
+				},
+			});
+		} finally {
+			logs.restore();
+			await runtime.dispose();
+			await collector.close();
+		}
+	});
 
 	it('groups update traces and correlates conversation runs across saved-state replay', async () => {
 		const collector = await startCollector();
-		config.url = collector.url;
+		const logs = captureLogLines();
 		const bothChatsStarted = Deferred.makeUnsafe<void>();
 		const chats = new Set<number>();
 		const stored = new Map<string, VersionedState<ConversationData>>();
@@ -615,47 +601,19 @@ describe('telemetry', () => {
 					).toBe(trace.find((span) => span.name === 'replyMiddleware')?.spanId);
 				}
 				if (id === 3 || id === 5 || id === 7) continue;
-				expect(
-					collector.requests.find((request) => request.path === '/v1/logs')
-						?.body,
-				).toMatchObject({
-					resourceLogs: [
-						{
-							scopeLogs: [
-								{
-									logRecords: expect.arrayContaining([
-										expect.objectContaining({
-											traceId: update?.traceId,
-											body: {
-												stringValue:
-													id <= 2 ? 'Pet status requested' : 'Pet created',
-											},
-											attributes: expect.arrayContaining([
-												{
-													key: 'userId',
-													value: { stringValue: `user-${id <= 2 ? id : 1}` },
-												},
-												...(id <= 2
-													? []
-													: [
-															{
-																key: 'conversation.id',
-																value: { stringValue: conversationIds[id - 3] },
-															},
-														]),
-											]),
-										}),
-									]),
-								},
-							],
-						},
-					],
-				});
+				expect(logs.lines()).toContainEqual(
+					expect.objectContaining({
+						traceId: update?.traceId,
+						message: id <= 2 ? 'Pet status requested' : 'Pet created',
+						userId: `user-${id <= 2 ? id : 1}`,
+						...(id <= 2 ? {} : { 'conversation.id': conversationIds[id - 3] }),
+					}),
+				);
 			}
 		} finally {
+			logs.restore();
 			await runtime.dispose();
 			await collector.close();
-			config.url = undefined;
 		}
 	});
 });

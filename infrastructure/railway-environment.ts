@@ -20,9 +20,6 @@ export class RailwayEnvironment extends Context.Service<
 				),
 				ownerTelegramId: Config.option(Config.String('OWNER_TELEGRAM_ID')),
 				sourceCommit: Config.option(Config.String('SOURCE_COMMIT')),
-				otlpUrl: Config.option(Config.String('OTLP_URL')),
-				otlpApiToken: Config.option(Config.Redacted('OTLP_API_TOKEN')),
-				otlpDataset: Config.option(Config.String('OTLP_DATASET')),
 			});
 
 			const environment: Record<string, EnvironmentValue> = {
@@ -44,15 +41,6 @@ export class RailwayEnvironment extends Context.Service<
 			}
 			if (Option.isSome(config.sourceCommit)) {
 				environment.SOURCE_COMMIT = config.sourceCommit.value;
-			}
-			if (Option.isSome(config.otlpUrl)) {
-				environment.OTLP_URL = config.otlpUrl.value;
-			}
-			if (Option.isSome(config.otlpApiToken)) {
-				environment.OTLP_API_TOKEN = config.otlpApiToken.value;
-			}
-			if (Option.isSome(config.otlpDataset)) {
-				environment.OTLP_DATASET = config.otlpDataset.value;
 			}
 
 			return { environment };

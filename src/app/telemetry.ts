@@ -2,11 +2,17 @@ import * as NodeSdk from '@effect/opentelemetry/NodeSdk';
 import * as OtelTracer from '@effect/opentelemetry/OtelTracer';
 import { context } from '@opentelemetry/api';
 import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
-import { OTLPLogExporter } from '@opentelemetry/exporter-logs-otlp-http';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
-import { BatchLogRecordProcessor } from '@opentelemetry/sdk-logs';
 import { BatchSpanProcessor } from '@opentelemetry/sdk-trace-base';
-import { Effect, Layer, Redacted } from 'effect';
+import {
+	Array as Arr,
+	Context,
+	Effect,
+	Formatter,
+	Layer,
+	Logger,
+	Tracer,
+} from 'effect';
 
 import { Env } from '../common/env.js';
 
@@ -30,50 +36,54 @@ const ContextPropagationLive = Layer.effectDiscard(
 	),
 );
 
-export const TelemetryLive = Layer.unwrap(
-	Effect.sync(() => {
-		const headers = {
-			Authorization: Env.OTLP_API_TOKEN
-				? `Bearer ${Env.OTLP_API_TOKEN.pipe(Redacted.value)}`
-				: '',
-			'X-Axiom-Dataset': Env.OTLP_DATASET ?? '',
-		};
+// Railway reads one JSON object per line and lets queries filter on its
+// top-level fields, so annotations stay flat and the active span links the log
+// line to its trace.
+export const RailwayJsonLogger = Logger.withConsoleLog(
+	Logger.make((options) => {
+		const log = Logger.formatStructured.log(options);
+		const span = Context.getOrUndefined(
+			options.fiber.context,
+			Tracer.ParentSpan,
+		);
+		return Formatter.formatJson({
+			...log.annotations,
+			timestamp: log.timestamp,
+			level: log.level.toLowerCase(),
+			message: Arr.ensure(log.message)
+				.map((part) =>
+					typeof part === 'string' ? part : Formatter.formatJson(part),
+				)
+				.join(' '),
+			cause: log.cause,
+			traceId: span?.traceId,
+			spanId: span?.spanId,
+		});
+	}),
+);
 
-		const resourcesAndLogs = NodeSdk.layer(() => ({
+// The trace exporter reads the standard OTEL_EXPORTER_OTLP_* variables, which
+// Railway provides when tracing is enabled for the service.
+export const TelemetryLive = OtelTracer.layer.pipe(
+	// Expose the native tracer as well as Effect's tracer, without registering
+	// a second global provider for grammY instrumentation.
+	Layer.provide(
+		Layer.unwrap(
+			Effect.sync(() =>
+				NodeSdk.layerTracerProvider(
+					new BatchSpanProcessor(new OTLPTraceExporter()),
+				),
+			),
+		),
+	),
+	Layer.provideMerge(
+		NodeSdk.layer(() => ({
 			resource: {
 				serviceName: 'carneloot-bot',
 				serviceVersion: Env.SOURCE_COMMIT?.slice(0, 6),
 			},
-			logRecordProcessor:
-				Env.OTLP_URL === undefined
-					? undefined
-					: new BatchLogRecordProcessor(
-							new OTLPLogExporter({
-								url: new URL('/v1/logs', Env.OTLP_URL).href,
-								headers,
-							}),
-						),
-			loggerMergeWithExisting: true,
-		}));
-
-		// Expose the native tracer as well as Effect's tracer, without registering
-		// a second global provider for grammY instrumentation.
-		return OtelTracer.layer.pipe(
-			Layer.provide(
-				NodeSdk.layerTracerProvider(
-					new BatchSpanProcessor(
-						new OTLPTraceExporter(
-							Env.OTLP_URL === undefined
-								? undefined
-								: {
-										url: new URL('/v1/traces', Env.OTLP_URL).href,
-										headers,
-									},
-						),
-					),
-				),
-			),
-			Layer.provideMerge(resourcesAndLogs),
-		);
-	}),
-).pipe(Layer.provide(ContextPropagationLive));
+		})),
+	),
+	Layer.provideMerge(Logger.layer([RailwayJsonLogger])),
+	Layer.provide(ContextPropagationLive),
+);
