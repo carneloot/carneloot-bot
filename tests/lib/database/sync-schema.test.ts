@@ -25,13 +25,16 @@ vi.mock('drizzle-orm/libsql', () => ({
 }));
 
 vi.mock('drizzle-kit/api', () => ({
-	pushSQLiteSchema: async () => ({
-		hasDataLoss: false,
-		warnings: [],
-		apply: async () => {
-			mocks.state.events.push('apply');
-		},
-	}),
+	pushSQLiteSchema: async () => {
+		process.stdout.write('[⣷] Pulling schema from database...');
+		return {
+			hasDataLoss: false,
+			warnings: [],
+			apply: async () => {
+				mocks.state.events.push('apply');
+			},
+		};
+	},
 }));
 
 process.env.BOT_TOKEN = 'test-token';
@@ -54,5 +57,19 @@ describe('syncDatabaseSchema', () => {
 				),
 			),
 		);
+	});
+
+	it('keeps the schema push spinner out of stdout', async () => {
+		const write = vi
+			.spyOn(process.stdout, 'write')
+			.mockImplementation(() => true);
+		try {
+			await Effect.runPromise(Effect.scoped(syncDatabaseSchema()));
+			expect(write).not.toHaveBeenCalled();
+			process.stdout.write('after push');
+			expect(write).toHaveBeenCalledWith('after push');
+		} finally {
+			write.mockRestore();
+		}
 	});
 });

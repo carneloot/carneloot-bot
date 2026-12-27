@@ -5,17 +5,10 @@ import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-ho
 import { OTLPTraceExporter as OTLPJsonTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
 import { OTLPTraceExporter as OTLPProtoTraceExporter } from '@opentelemetry/exporter-trace-otlp-proto';
 import { BatchSpanProcessor } from '@opentelemetry/sdk-trace-base';
-import {
-	Array as Arr,
-	Context,
-	Effect,
-	Formatter,
-	Layer,
-	Logger,
-	Tracer,
-} from 'effect';
+import { Effect, Layer } from 'effect';
 
 import { Env } from '../common/env.js';
+import { JsonLoggerLive } from './logger.js';
 
 let contextUsers = 0;
 let contextManager: AsyncLocalStorageContextManager | undefined;
@@ -35,32 +28,6 @@ const ContextPropagationLive = Layer.effectDiscard(
 				contextManager = undefined;
 			}),
 	),
-);
-
-// Railway reads one JSON object per line and lets queries filter on its
-// top-level fields, so annotations stay flat and the active span links the log
-// line to its trace.
-export const RailwayJsonLogger = Logger.withConsoleLog(
-	Logger.make((options) => {
-		const log = Logger.formatStructured.log(options);
-		const span = Context.getOrUndefined(
-			options.fiber.context,
-			Tracer.ParentSpan,
-		);
-		return Formatter.formatJson({
-			...log.annotations,
-			timestamp: log.timestamp,
-			level: log.level.toLowerCase(),
-			message: Arr.ensure(log.message)
-				.map((part) =>
-					typeof part === 'string' ? part : Formatter.formatJson(part),
-				)
-				.join(' '),
-			cause: log.cause,
-			traceId: span?.traceId,
-			spanId: span?.spanId,
-		});
-	}),
 );
 
 // The trace exporter reads the standard OTEL_EXPORTER_OTLP_* variables, which
@@ -90,6 +57,6 @@ export const TelemetryLive = OtelTracer.layer.pipe(
 			},
 		})),
 	),
-	Layer.provideMerge(Logger.layer([RailwayJsonLogger])),
+	Layer.provideMerge(JsonLoggerLive),
 	Layer.provide(ContextPropagationLive),
 );

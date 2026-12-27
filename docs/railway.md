@@ -109,7 +109,8 @@ protobuf unless `OTEL_EXPORTER_OTLP_PROTOCOL` is `http/json`; Railway sets
 `http/protobuf`. Read traces on
 the project's **Observability** page.
 
-Effect logs are written to stdout as one JSON object per line. Railway reads
+Effect logs, including those from the pre-start database backup and schema
+sync, are written to stdout as one JSON object per line. Railway reads
 `level` and `message`, and every other field, including log annotations,
 `traceId`, and `spanId`, is filterable as an attribute, such as
 `@traceId=<id>`. Railway only receives traces over OTLP, so logs are not

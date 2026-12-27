@@ -5,6 +5,20 @@ import { Config, Effect, Option, Redacted } from 'effect';
 
 import * as DbSchema from './schema.js';
 
+// drizzle-kit draws a progress spinner on stdout during a push and has no
+// option to turn it off. Railway would record each frame as a log line.
+const muteStdout = Effect.acquireRelease(
+	Effect.sync(() => {
+		const write = process.stdout.write;
+		process.stdout.write = (() => true) as typeof process.stdout.write;
+		return write;
+	}),
+	(write) =>
+		Effect.sync(() => {
+			process.stdout.write = write;
+		}),
+);
+
 export const syncDatabaseSchema = Effect.fn('Database.syncSchema')(
 	function* () {
 		const url = yield* Config.String('DATABASE_URL');
@@ -27,8 +41,11 @@ export const syncDatabaseSchema = Effect.fn('Database.syncSchema')(
 			client.execute('DROP TABLE IF EXISTS pet_food_scheduling_outbox'),
 		);
 		const db = drizzle(client, { schema: DbSchema });
-		const schemaPush = yield* Effect.tryPromise(() =>
-			pushSQLiteSchema(DbSchema, db),
+		const schemaPush = yield* Effect.scoped(
+			Effect.andThen(
+				muteStdout,
+				Effect.tryPromise(() => pushSQLiteSchema(DbSchema, db)),
+			),
 		);
 
 		if (schemaPush.hasDataLoss) {

@@ -22,4 +22,4 @@ EXPOSE 3000
 
 # USER bun
 
-ENTRYPOINT [ "bun", "run", "start" ]
+ENTRYPOINT [ "bun", "run", "--silent", "start" ]

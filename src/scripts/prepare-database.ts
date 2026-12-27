@@ -1,9 +1,10 @@
 import * as BunFileSystem from '@effect/platform-bun/BunFileSystem';
 import * as BunRuntime from '@effect/platform-bun/BunRuntime';
-import { Config, Effect, FileSystem, Layer } from 'effect';
+import { Cause, Config, Effect, FileSystem, Layer } from 'effect';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { JsonLoggerLive } from '../app/logger.js';
 import { DatabaseBackup, R2BackupStoreLive } from '../lib/database/backup.js';
 import { syncDatabaseSchema } from '../lib/database/sync-schema.js';
 
@@ -30,4 +31,13 @@ Effect.gen(function* () {
 
 	yield* Effect.scoped(syncDatabaseSchema());
 	yield* Effect.logInfo('Database preparation completed');
-}).pipe(Effect.provide(BunFileSystem.layer), BunRuntime.runMain);
+}).pipe(
+	// Report failures inside the JSON logger; runMain logs outside of it.
+	Effect.tapCause((cause) =>
+		Cause.hasInterruptsOnly(cause)
+			? Effect.void
+			: Effect.logError('Database preparation failed', cause),
+	),
+	Effect.provide([BunFileSystem.layer, JsonLoggerLive]),
+	BunRuntime.runMain({ disableErrorReporting: true }),
+);
