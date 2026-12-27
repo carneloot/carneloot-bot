@@ -104,7 +104,9 @@ The bot sends traces to Railway's built-in OpenTelemetry receiver. Turn on
 **Traced** for the bot service in the production environment, under the
 service's settings or with `railway trace`, then redeploy. On that deploy,
 Railway adds `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`, and
-the other `OTEL_*` variables, and the trace exporter reads them. Read traces on
+the other `OTEL_*` variables, and the trace exporter reads them. It sends
+protobuf unless `OTEL_EXPORTER_OTLP_PROTOCOL` is `http/json`; Railway sets
+`http/protobuf`. Read traces on
 the project's **Observability** page.
 
 Effect logs are written to stdout as one JSON object per line. Railway reads

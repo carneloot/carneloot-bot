@@ -38,6 +38,11 @@ const envSchema = Schema.Struct({
 	OWNER_TELEGRAM_ID: Schema.optional(Schema.NumberFromString),
 
 	SOURCE_COMMIT: Schema.optional(Schema.String),
+
+	// Railway sets http/protobuf when tracing is enabled for the service.
+	OTEL_EXPORTER_OTLP_PROTOCOL: Schema.optional(
+		Schema.Literals(['http/protobuf', 'http/json']),
+	),
 });
 
 // eslint-disable-next-line n/no-process-env

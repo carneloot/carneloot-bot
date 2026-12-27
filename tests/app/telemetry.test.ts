@@ -26,6 +26,10 @@ import { PetRepository } from '../../src/lib/repositories/pet.js';
 import { UserRepository } from '../../src/lib/repositories/user.js';
 import { createGrammyRunner } from '../support/grammy-runner.js';
 
+const otlp = vi.hoisted(() => ({
+	protocol: 'http/json' as 'http/json' | undefined,
+}));
+
 vi.mock('../../src/common/env.js', async () => {
 	const { Redacted } = await import('effect');
 	return {
@@ -33,6 +37,9 @@ vi.mock('../../src/common/env.js', async () => {
 			BOT_TOKEN: Redacted.make('test-token'),
 			REDIS_URL: 'redis://localhost:6379',
 			DATABASE_URL: 'file::memory:',
+			get OTEL_EXPORTER_OTLP_PROTOCOL() {
+				return otlp.protocol;
+			},
 			SOURCE_COMMIT: 'abcdef123456',
 		},
 	};
@@ -42,18 +49,23 @@ const startCollector = async () => {
 	const requests: Array<{
 		path: string | undefined;
 		authorization: string | undefined;
+		contentType: string | undefined;
 		body: unknown;
 	}> = [];
 	const server = createServer(async (request, response) => {
-		let body = '';
-		for await (const chunk of request) body += chunk.toString();
+		const chunks: Uint8Array[] = [];
+		for await (const chunk of request) chunks.push(chunk as Uint8Array);
+		const body = Buffer.concat(chunks);
+		const contentType = request.headers['content-type'];
+		const json = contentType === 'application/json';
 		requests.push({
 			path: request.url,
 			authorization: request.headers.authorization,
-			body: JSON.parse(body),
+			contentType,
+			body: json ? JSON.parse(body.toString()) : body.toString('latin1'),
 		});
-		response.setHeader('Content-Type', 'application/json');
-		response.end('{}');
+		response.setHeader('Content-Type', contentType ?? 'application/json');
+		response.end(json ? '{}' : '');
 	});
 	await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
 	const address = server.address();
@@ -320,6 +332,31 @@ describe('telemetry', () => {
 			});
 		} finally {
 			logs.restore();
+			await runtime.dispose();
+			await collector.close();
+		}
+	});
+
+	it('sends protobuf traces unless the protocol asks for JSON', async () => {
+		const collector = await startCollector();
+		otlp.protocol = undefined;
+		const runtime = ManagedRuntime.make(TelemetryLive);
+		try {
+			await runtime.runPromise(
+				Effect.void.pipe(Effect.withSpan('notification.send')),
+			);
+			await runtime.dispose();
+			expect(collector.requests).toHaveLength(1);
+			expect(collector.requests[0]).toMatchObject({
+				path: '/v1/traces',
+				authorization: 'Bearer test-ingest-key',
+				contentType: 'application/x-protobuf',
+			});
+			expect(
+				String(collector.requests[0]?.body).includes('notification.send'),
+			).toBe(true);
+		} finally {
+			otlp.protocol = 'http/json';
 			await runtime.dispose();
 			await collector.close();
 		}

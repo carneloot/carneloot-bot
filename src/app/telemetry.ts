@@ -2,7 +2,8 @@ import * as NodeSdk from '@effect/opentelemetry/NodeSdk';
 import * as OtelTracer from '@effect/opentelemetry/OtelTracer';
 import { context } from '@opentelemetry/api';
 import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
-import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
+import { OTLPTraceExporter as OTLPJsonTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
+import { OTLPTraceExporter as OTLPProtoTraceExporter } from '@opentelemetry/exporter-trace-otlp-proto';
 import { BatchSpanProcessor } from '@opentelemetry/sdk-trace-base';
 import {
 	Array as Arr,
@@ -63,7 +64,8 @@ export const RailwayJsonLogger = Logger.withConsoleLog(
 );
 
 // The trace exporter reads the standard OTEL_EXPORTER_OTLP_* variables, which
-// Railway provides when tracing is enabled for the service.
+// Railway provides when tracing is enabled for the service. Each exporter
+// package has a fixed encoding, so the protocol variable picks the package.
 export const TelemetryLive = OtelTracer.layer.pipe(
 	// Expose the native tracer as well as Effect's tracer, without registering
 	// a second global provider for grammY instrumentation.
@@ -71,7 +73,11 @@ export const TelemetryLive = OtelTracer.layer.pipe(
 		Layer.unwrap(
 			Effect.sync(() =>
 				NodeSdk.layerTracerProvider(
-					new BatchSpanProcessor(new OTLPTraceExporter()),
+					new BatchSpanProcessor(
+						Env.OTEL_EXPORTER_OTLP_PROTOCOL === 'http/json'
+							? new OTLPJsonTraceExporter()
+							: new OTLPProtoTraceExporter(),
+					),
 				),
 			),
 		),
