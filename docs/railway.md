@@ -62,14 +62,6 @@ to `polling`; the other supported optional variables are:
 - `WEBHOOK_URL`, `DEBUG`
 - `TELEGRAM_FORWARD_USERNAMES`, `OWNER_TELEGRAM_ID`
 - `SOURCE_COMMIT`
-- `OTLP_URL`, `OTLP_API_TOKEN`, `OTLP_DATASET`
-
-For Maple, set `OTLP_URL` to its public HTTPS base URL without a path.
-The bot exports traces to `/v1/traces` and Effect logs to `/v1/logs`, using
-`OTLP_API_TOKEN` as the Bearer token for both. Use Maple's
-`MAPLE_LOCAL_INGEST_KEY` as the token; `OTLP_DATASET` is not required.
-Console logging remains enabled. The production fnox profile reads `OTLP_URL`
-and `OTLP_API_TOKEN` from the `carneloot-bot` item in the `Secrets` 1Password vault.
 
 For webhook mode, set `WEBHOOK_URL` to the public hostname without a scheme or
 path. At startup, the webhook layer generates a 256-bit random secret and stores
@@ -105,6 +97,28 @@ Fnox configuration. Documentation and workflow-only changes do not build or
 deploy the service. When the workflow runs, Alchemy hashes the complete local
 Docker build context and queues a Railway build only when that hash differs from
 the persisted stack state. A manual workflow run always remains available.
+
+## Telemetry
+
+The bot sends traces to Railway's built-in OpenTelemetry receiver. Turn on
+**Traced** for the bot service in the production environment, under the
+service's settings or with `railway trace`, then redeploy. On that deploy,
+Railway adds `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`, and
+the other `OTEL_*` variables, and the trace exporter reads them. Read traces on
+the project's **Observability** page.
+
+Effect logs are written to stdout as one JSON object per line. Railway reads
+`level` and `message`, and every other field, including log annotations,
+`traceId`, and `spanId`, is filterable as an attribute, such as
+`@traceId=<id>`. Railway only receives traces over OTLP, so logs are not
+exported separately. grammY's `DEBUG` output is plain text on stderr, which
+Railway records as `level=error`.
+
+To send traces somewhere else, set `OTEL_EXPORTER_OTLP_ENDPOINT` and
+`OTEL_EXPORTER_OTLP_HEADERS` on the service yourself; Railway then stops
+providing its own values. Alchemy never deletes Railway variables, so remove
+the old `OTLP_URL`, `OTLP_API_TOKEN`, and `OTLP_DATASET` variables in the
+Railway dashboard. The bot no longer reads them.
 
 ## Custom domain and Cloudflare DNS
 

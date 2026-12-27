@@ -38,11 +38,6 @@ const envSchema = Schema.Struct({
 	OWNER_TELEGRAM_ID: Schema.optional(Schema.NumberFromString),
 
 	SOURCE_COMMIT: Schema.optional(Schema.String),
-
-	// Telemetry: OTLP_URL is the base HTTP URL for traces and logs.
-	OTLP_URL: Schema.optional(Schema.String),
-	OTLP_API_TOKEN: Schema.optional(Schema.RedactedFromValue(Schema.String)),
-	OTLP_DATASET: Schema.optional(Schema.String),
 });
 
 // eslint-disable-next-line n/no-process-env
