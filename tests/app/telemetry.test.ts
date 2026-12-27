@@ -45,7 +45,7 @@ vi.mock('../../src/common/env.js', async () => {
 	};
 });
 
-const startCollector = async () => {
+const startCollector = async (host = '127.0.0.1') => {
 	const requests: Array<{
 		path: string | undefined;
 		authorization: string | undefined;
@@ -67,12 +67,12 @@ const startCollector = async () => {
 		response.setHeader('Content-Type', contentType ?? 'application/json');
 		response.end(json ? '{}' : '');
 	});
-	await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+	await new Promise<void>((resolve) => server.listen(0, host, resolve));
 	const address = server.address();
 	if (address === null || typeof address === 'string') {
 		throw new Error('Expected an HTTP listener');
 	}
-	process.env.OTEL_EXPORTER_OTLP_ENDPOINT = `http://127.0.0.1:${address.port}`;
+	process.env.OTEL_EXPORTER_OTLP_ENDPOINT = `http://${host.includes(':') ? `[${host}]` : host}:${address.port}`;
 	process.env.OTEL_EXPORTER_OTLP_HEADERS =
 		'Authorization=Bearer test-ingest-key';
 	return {
@@ -337,8 +337,10 @@ describe('telemetry', () => {
 		}
 	});
 
-	it('sends protobuf traces unless the protocol asks for JSON', async () => {
-		const collector = await startCollector();
+	// Railway's receiver address is a bracketed IPv6 literal, such as
+	// http://[fd12::10]:4318.
+	it('sends protobuf traces to an IPv6 endpoint unless the protocol asks for JSON', async () => {
+		const collector = await startCollector('::1');
 		otlp.protocol = undefined;
 		const runtime = ManagedRuntime.make(TelemetryLive);
 		try {
