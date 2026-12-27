@@ -43,17 +43,15 @@ export const RequestValidationLive = Layer.succeed(
 					{ status: 400 },
 				);
 			}
-			return yield* httpEffect.pipe(
-				Effect.provideService(
-					HttpServerRequest.HttpServerRequest,
-					request.modify({
-						headers: Headers.set(
-							request.headers,
-							'content-type',
-							'application/json',
-						),
-					}),
+			const jsonRequest = request.modify({
+				headers: Headers.set(
+					request.headers,
+					'content-type',
+					'application/json',
 				),
+			});
+			return yield* httpEffect.pipe(
+				Effect.provideService(HttpServerRequest.HttpServerRequest, jsonRequest),
 				Effect.catch((error) =>
 					HttpApiError.HttpApiSchemaError.is(error) && error.kind === 'Payload'
 						? // Payloads decode after ApiKeyAuth, so only authenticated callers
@@ -66,6 +64,34 @@ export const RequestValidationLive = Layer.succeed(
 									},
 									{ status: 400 },
 								),
+							).pipe(
+								// TEMPORARY: show what Railway delivers, to debug its requests.
+								request.headers['x-debug-body'] !== '1'
+									? (self) => self
+									: Effect.zipWith(
+											jsonRequest.text.pipe(
+												Effect.orElseSucceed(() => '<unreadable>'),
+											),
+											(_, text) =>
+												HttpServerResponse.jsonUnsafe(
+													{
+														message: 'Invalid request body',
+														issue: error.cause.message,
+														received: {
+															headers: Object.keys(request.headers),
+															bodyLength: text.length,
+															head: text
+																.slice(0, 120)
+																.replaceAll(
+																	request.headers.authorization?.slice(7) ||
+																		'\u0000',
+																	'<key>',
+																),
+														},
+													},
+													{ status: 400 },
+												),
+										),
 							)
 						: Effect.fail(error),
 				),
