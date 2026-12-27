@@ -106,7 +106,9 @@ service's settings or with `railway trace`, then redeploy. On that deploy,
 Railway adds `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`, and
 the other `OTEL_*` variables, and the trace exporter reads them. It sends
 protobuf unless `OTEL_EXPORTER_OTLP_PROTOCOL` is `http/json`; Railway sets
-`http/protobuf`. Read traces on
+`http/protobuf`. A failed export is logged as an `error` line whose message
+starts with `OpenTelemetry:`; network errors are retried for up to 10 seconds
+first. Read traces on
 the project's **Observability** page.
 
 Effect logs, including those from the pre-start database backup and schema

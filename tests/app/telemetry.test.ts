@@ -45,7 +45,7 @@ vi.mock('../../src/common/env.js', async () => {
 	};
 });
 
-const startCollector = async (host = '127.0.0.1') => {
+const startCollector = async ({ host = '127.0.0.1', status = 200 } = {}) => {
 	const requests: Array<{
 		path: string | undefined;
 		authorization: string | undefined;
@@ -64,6 +64,7 @@ const startCollector = async (host = '127.0.0.1') => {
 			contentType,
 			body: json ? JSON.parse(body.toString()) : body.toString('latin1'),
 		});
+		response.statusCode = status;
 		response.setHeader('Content-Type', contentType ?? 'application/json');
 		response.end(json ? '{}' : '');
 	});
@@ -340,7 +341,7 @@ describe('telemetry', () => {
 	// Railway's receiver address is a bracketed IPv6 literal, such as
 	// http://[fd12::10]:4318.
 	it('sends protobuf traces to an IPv6 endpoint unless the protocol asks for JSON', async () => {
-		const collector = await startCollector('::1');
+		const collector = await startCollector({ host: '::1' });
 		otlp.protocol = undefined;
 		const runtime = ManagedRuntime.make(TelemetryLive);
 		try {
@@ -359,6 +360,31 @@ describe('telemetry', () => {
 			).toBe(true);
 		} finally {
 			otlp.protocol = 'http/json';
+			await runtime.dispose();
+			await collector.close();
+		}
+	});
+
+	it('logs exports the collector rejects', async () => {
+		const collector = await startCollector({ status: 400 });
+		const logs = captureLogLines();
+		process.env.OTEL_BSP_SCHEDULE_DELAY = '10';
+		const runtime = ManagedRuntime.make(TelemetryLive);
+		try {
+			await runtime.runPromise(
+				Effect.void.pipe(Effect.withSpan('notification.send')),
+			);
+			await vi.waitFor(() =>
+				expect(logs.lines()).toContainEqual(
+					expect.objectContaining({
+						level: 'error',
+						message: expect.stringMatching(/^OpenTelemetry: .*Bad Request/),
+					}),
+				),
+			);
+		} finally {
+			delete process.env.OTEL_BSP_SCHEDULE_DELAY;
+			logs.restore();
 			await runtime.dispose();
 			await collector.close();
 		}
