@@ -2,7 +2,7 @@ import { Schema } from 'effect';
 
 export const NotifyParamsSchema = Schema.Struct({
 	keyword: Schema.String,
-	variables: Schema.UndefinedOr(
+	variables: Schema.optional(
 		Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Number])),
 	),
 });

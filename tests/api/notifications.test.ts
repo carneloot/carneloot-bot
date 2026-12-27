@@ -456,6 +456,23 @@ describe('/api/notifications', () => {
 		});
 	});
 
+	it('notify accepts a body without variables', async () => {
+		await patch({ keyword: 'claude_done', message: '{{title}}' });
+		const response = await app.request('/api/notify', {
+			method: 'POST',
+			headers: {
+				'Content-Type': 'application/json',
+				Authorization: 'Bearer test-owner-key',
+			},
+			body: JSON.stringify({ keyword: 'claude_done' }),
+		});
+		expect(response.status).toBe(422);
+		expect(await response.json()).toEqual({
+			message: 'Missing used variables',
+			variables: ['title'],
+		});
+	});
+
 	it('repository lists only the owner templates in keyword order', async () => {
 		await runtime.runPromise(
 			Effect.gen(function* () {
