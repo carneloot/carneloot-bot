@@ -5,9 +5,8 @@
 //
 //   bun infrastructure/copy-alchemy-state.ts <stack> <store-worker-name>
 //
-// A stage whose output is already in the new store was copied (or deployed)
-// before, so reruns skip it. Records without an output mean an earlier copy
-// stopped partway, which fails instead of deploying on partial state.
+// Each run replaces the stack's stages in the new store with a fresh copy,
+// so it must stop running once deploys use the new store.
 import * as Alchemist from 'alchemy/Alchemist';
 import { AlchemyContextLive } from 'alchemy/AlchemyContext';
 import { ArtifactStore, createArtifactStore } from 'alchemy/Artifacts';
@@ -32,15 +31,7 @@ export const copyStack = Effect.fn('copyStack')(function* (
 		return yield* Effect.die(`The shared store has no stack named ${stack}.`);
 	}
 	for (const stage of stages) {
-		if ((yield* to.getOutput({ stack, stage })) !== undefined) {
-			yield* Console.log(`${stack}/${stage}: already in the new store`);
-			continue;
-		}
-		if ((yield* to.list({ stack, stage })).length > 0) {
-			return yield* Effect.die(
-				`${stack}/${stage}: the new store holds records without an output, from a copy that stopped partway. Delete them there first.`,
-			);
-		}
+		yield* to.deleteStack({ stack, stage });
 		const fqns = yield* from.list({ stack, stage });
 		for (const fqn of fqns) {
 			const value = yield* from.get({ stack, stage, fqn });
@@ -52,9 +43,9 @@ export const copyStack = Effect.fn('copyStack')(function* (
 				`${stack}/${stage}: copied ${copied.length} of ${fqns.length} records.`,
 			);
 		}
-		// The output goes last: it marks the stage as fully copied.
 		const output = yield* from.getOutput({ stack, stage });
-		yield* to.setOutput({ stack, stage, value: output ?? {} });
+		if (output !== undefined)
+			yield* to.setOutput({ stack, stage, value: output });
 		yield* Console.log(`${stack}/${stage}: copied ${fqns.length} records`);
 	}
 });
