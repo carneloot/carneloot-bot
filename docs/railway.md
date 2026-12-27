@@ -111,8 +111,9 @@ Effect logs are written to stdout as one JSON object per line. Railway reads
 `level` and `message`, and every other field, including log annotations,
 `traceId`, and `spanId`, is filterable as an attribute, such as
 `@traceId=<id>`. Railway only receives traces over OTLP, so logs are not
-exported separately. grammY's `DEBUG` output is plain text on stderr, which
-Railway records as `level=error`.
+exported separately. grammY's `DEBUG` output goes through the same logger, at
+`warn` for `grammy:warn`, `error` for `grammy:error`, and `info` otherwise,
+with its namespace in `debug.namespace`.
 
 To send traces somewhere else, set `OTEL_EXPORTER_OTLP_ENDPOINT` and
 `OTEL_EXPORTER_OTLP_HEADERS` on the service yourself; Railway then stops
