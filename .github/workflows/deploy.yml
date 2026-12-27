@@ -67,6 +67,13 @@ jobs:
           OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
         run: fnox --non-interactive --profile production ci-redact
 
+      - name: Copy Alchemy state into the bot's own store
+        env:
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+        run: |
+          fnox --non-interactive --profile production exec -- \
+            bun infrastructure/copy-alchemy-state.ts CarnelootBot carneloot-bot-state
+
       - name: Run Alchemy
         env:
           ADOPT: ${{ inputs.adopt }}

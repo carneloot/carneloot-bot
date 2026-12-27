@@ -14,7 +14,9 @@ export default Alchemy.Stack(
 	'CarnelootBot',
 	{
 		providers: Layer.mergeAll(Railway.providers(), Cloudflare.providers()),
-		state: Cloudflare.state(),
+		// Own store instead of the account-wide default, so other projects'
+		// Alchemy versions can't upgrade it out from under this one.
+		state: Cloudflare.state({ workerName: 'carneloot-bot-state' }),
 	},
 	Effect.gen(function* () {
 		const config = yield* RailwayEnvironment;
