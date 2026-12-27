@@ -304,6 +304,7 @@ describe('/api/notifications', () => {
 			expect(response.status).toBe(400);
 			expect(await response.json()).toEqual({
 				message: 'Invalid request body',
+				issue: expect.any(String),
 			});
 			expect((await getTemplate()).notification.message).toBe('Original');
 		},
@@ -360,6 +361,12 @@ describe('/api/notifications', () => {
 		).toBe(['First', 'Second'][winner]);
 	});
 
+	it('authenticates before explaining an invalid body', async () => {
+		const response = await post({ keyword: 'two words' }, 'Bearer wrong-key');
+		expect(response.status).toBe(401);
+		expect(await response.json()).toEqual({ message: 'Unauthorized' });
+	});
+
 	it.each([
 		{ authorization: null, status: 401 },
 		{ authorization: 'Bearer wrong-key', status: 401 },
@@ -403,6 +410,7 @@ describe('/api/notifications', () => {
 			expect(response.status).toBe(400);
 			expect(await response.json()).toEqual({
 				message: 'Invalid request body',
+				issue: expect.any(String),
 			});
 			await expect(getTemplate('owner-1', 'new_keyword')).rejects.toMatchObject(
 				{ _tag: 'NotificationNotFoundError' },

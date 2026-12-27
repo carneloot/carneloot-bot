@@ -259,16 +259,18 @@ describe('API validation responses', () => {
 			path: '/api/notify',
 			valid: { variables: { title: 'Finished' } },
 			invalid: { variables: { title: false } },
+			issuePath: 'at ["variables"]["title"]',
 		},
 		{
 			method: 'PATCH',
 			path: '/api/notifications',
 			valid: { message: '{{title}}' },
 			invalid: { message: '' },
+			issuePath: 'at ["message"]',
 		},
 	])(
-		'does not expose request data on $method $path',
-		async ({ method, path, valid, invalid }) => {
+		'explains invalid bodies without exposing request data on $method $path',
+		async ({ method, path, valid, invalid, issuePath }) => {
 			const app = createApp();
 			const request = (body: string) =>
 				app.request(path, {
@@ -289,14 +291,19 @@ describe('API validation responses', () => {
 					JSON.stringify({ ...fields, ...invalid, apiKey }),
 				);
 				expect(response.status).toBe(400);
-				expect(await response.json()).toEqual({
+				const text = await response.text();
+				expect(JSON.parse(text)).toEqual({
 					message: 'Invalid request body',
+					issue: expect.stringContaining(issuePath),
 				});
+				expect(text).not.toContain(fields.apiKey);
+				expect(text).not.toContain(fields.privateField);
 			}
 			const malformed = await request('{"secret":"private request data"');
 			expect(malformed.status).toBe(400);
 			expect(await malformed.json()).toEqual({
 				message: 'Invalid request body',
+				issue: 'Expected a valid JSON body',
 			});
 			expect(
 				(await request(JSON.stringify({ keyword: fields.keyword, ...valid })))

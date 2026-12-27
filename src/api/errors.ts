@@ -12,6 +12,7 @@ export const DatabaseErrorResponse = Schema.Struct({
 
 export const InvalidRequestBody = Schema.Struct({
 	message: Schema.Literal('Invalid request body'),
+	issue: Schema.optional(Schema.String),
 }).pipe(HttpApiSchema.status(400));
 
 export class RequestValidation extends HttpApiMiddleware.Service<RequestValidation>()(
@@ -52,7 +53,17 @@ export const RequestValidationLive = Layer.succeed(
 				),
 				Effect.catch((error) =>
 					HttpApiError.HttpApiSchemaError.is(error) && error.kind === 'Payload'
-						? Effect.succeed(invalidBodyResponse)
+						? // Payloads decode after ApiKeyAuth, so only authenticated callers
+							// see the issue. Schema issues name paths and expectations, not values.
+							Effect.succeed(
+								HttpServerResponse.jsonUnsafe(
+									{
+										message: 'Invalid request body',
+										issue: error.cause.message,
+									},
+									{ status: 400 },
+								),
+							)
 						: Effect.fail(error),
 				),
 			);
