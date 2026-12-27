@@ -20,25 +20,26 @@ export class RequestValidation extends HttpApiMiddleware.Service<RequestValidati
 	{ error: InvalidRequestBody },
 ) {}
 
-const invalidBodyResponse = HttpServerResponse.jsonUnsafe(
-	{ message: 'Invalid request body' },
-	{ status: 400 },
-);
-
 export const RequestValidationLive = Layer.succeed(
 	RequestValidation,
 	(httpEffect) =>
 		Effect.gen(function* () {
 			const request = yield* HttpServerRequest.HttpServerRequest;
 			const contentType = request.headers['content-type'];
-			// Retain the previous JSON media types and 400 response for other bodies.
+			// Retain the previous JSON media types; reject other bodies with a 400.
 			if (
 				!contentType ||
 				!/^application\/([a-z.-]+\+)?json(;\s*[a-zA-Z0-9-]+=([^;]+))*$/.test(
 					contentType,
 				)
 			) {
-				return invalidBodyResponse;
+				return HttpServerResponse.jsonUnsafe(
+					{
+						message: 'Invalid request body',
+						issue: `Expected a JSON Content-Type, got ${contentType ? JSON.stringify(contentType) : 'none'}`,
+					},
+					{ status: 400 },
+				);
 			}
 			return yield* httpEffect.pipe(
 				Effect.provideService(

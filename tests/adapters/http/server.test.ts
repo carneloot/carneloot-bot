@@ -244,12 +244,14 @@ describe('API validation responses', () => {
 				),
 			});
 			expect(response.status).toBe(status);
-			expect(await response.json()).toEqual({
-				message:
-					status === 200
-						? 'Notification sent successfully!'
-						: 'Invalid request body',
-			});
+			expect(await response.json()).toEqual(
+				status === 200
+					? { message: 'Notification sent successfully!' }
+					: {
+							message: 'Invalid request body',
+							issue: `Expected a JSON Content-Type, got ${contentType === null ? 'none' : `"${contentType}"`}`,
+						},
+			);
 		},
 	);
 
